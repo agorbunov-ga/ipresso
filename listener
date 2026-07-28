@@ -1,0 +1,96 @@
+<script type="text/javascript">
+(function() {
+    var maxAttempts = 20;
+    var attempts = 0;
+    var cidToSync = null;
+
+    function loadProductionIpresso(t) {
+        console.log("PROD iPresso: Ładowanie głównego skryptu...");
+        for (var e = "__ipcan_rKJGnr7F-ClNW1bCK3jIO0jodNbDdP2CZkWDQotjJms.=", n = document.cookie.split(";"), o = "null", i = 0; i < n.length; i++) {
+            var r = "function" != typeof String.prototype.trim ? n[i].replace(/^\s+|\s+$/g, "") : n[i].trim();
+            if (0 == r.indexOf(e)) { o = r.substring(e.length, r.length); }
+        }
+        
+        var a = document.getElementById("ipressoMonitStart");
+        if (null != a) { try { document.getElementsByTagName("head")[0].removeChild(a); } catch (f) {} }
+        
+        var c = document.getElementsByTagName("script")[0];
+        var m = document.createElement("script");
+        m.type = "text/javascript";
+        m.id = "ipressoMonitStart";
+        m.async = true;
+        t = t === true ? 1 : 0;
+        
+        m.src = "//media-esky-pl.ipresso.pl/monitoridentification/rKJGnr7F-ClNW1bCK3jIO0jodNbDdP2CZkWDQotjJms./5FVybPCCfYxV3gt5aMQwVltDjC4XJUA3vI5ZRyj031E./monitoridentification.js?r=" + encodeURIComponent(document.referrer) + "&s=" + encodeURIComponent(document.location.href.replace(document.location.hash, "")) + "&ti=" + encodeURIComponent(document.title) + "&c=" + o + "&z=P8Gg14hh7yPfP6eAwFra46XzTXnfVCDl_zvs3oZE3hc.&as=" + t;
+        
+        c.parentNode.insertBefore(m, c);
+        
+        // Rozpoczynamy cykliczne sprawdzanie obecności funkcji identyfikującej
+        ensureIdentification();
+    }
+
+    function ensureIdentification() {
+        if (!cidToSync) {
+            console.log("PROD iPresso: Brak contactId z aplikacji – wizyta anonimowa.");
+            return;
+        }
+
+        var checkCount = 0;
+        var interval = setInterval(function() {
+            checkCount++;
+            if (typeof window.__ipContactIdentify === 'function') {
+                clearInterval(interval);
+                window.__ipContactIdentify(cidToSync);
+                console.log("PROD iPresso: SUCCESS! Wywołano __ipContactIdentify z ID:", cidToSync);
+            } else if (checkCount > 40) { // Próbuje przez 8 sekund
+                clearInterval(interval);
+                console.error("PROD iPresso: ERROR - Funkcja __ipContactIdentify nie pojawiła się w window.");
+            }
+        }, 200);
+    }
+
+    function start(cid) {
+        cidToSync = cid;
+        console.log("PROD iPresso: Pobrano ID z apki:", cidToSync || "BRAK");
+        loadProductionIpresso(true);
+    }
+
+    function checkBridges() {
+        attempts++;
+        var androidBridge = window.AndroidPackagesWebInterface;
+        var iosBridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.getAnalyticsData;
+
+        if (androidBridge && typeof androidBridge.getAnalyticsData === 'function') {
+            try {
+                var data = JSON.parse(androidBridge.getAnalyticsData());
+                start(data && data.ipresso && (data.ipresso.contactId || data.ipresso.contactID));
+                return;
+            } catch(e) {}
+        }
+
+        if (iosBridge && typeof iosBridge.postMessage === 'function') {
+            iosBridge.postMessage("getAnalyticsData")
+                .then(function(reply) {
+                    try {
+                        var data = typeof reply === 'string' ? JSON.parse(reply) : reply;
+                        start(data && data.ipresso && (data.ipresso.contactId || data.ipresso.contactID));
+                    } catch(err) { start(); }
+                })
+                .catch(function(e) { start(); });
+            return;
+        }
+
+        if (attempts < maxAttempts) {
+            setTimeout(checkBridges, 100);
+        } else {
+            start();
+        }
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', checkBridges);
+    } else {
+        checkBridges();
+    }
+})();
+</script>
